@@ -37,6 +37,7 @@ input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);b
 .note.w{background:var(--warn);color:var(--warn-i)}.note.e{background:var(--bad);color:var(--bad-i)}.note.o{background:var(--ok);color:var(--ok-i)}
 .empty{text-align:center;color:var(--mut);padding:22px 0}
 a{color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}.scroll{overflow-x:auto}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
 </style>
@@ -57,7 +58,7 @@ const hf = r => r.half === 'AM' ? ' (pagi)' : r.half === 'PM' ? ' (petang)' : ''
 const addDay = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const isWork = s => S.cal[s] ? S.cal[s] === 'op' : new Date(s + 'T00:00:00Z').getUTCDay() !== 5;
 const cnt = (a, b) => { let n = 0; for (let d = a; d <= b; d = addDay(d, 1)) if (isWork(d)) n++; return n; };
-let S = {scr:'in', mode:'in', msg:'', p:null, bal:[], reqs:[], cal:{}, tab:'a', cmsg:'', cm:today().slice(0, 7), day:null, cn:{}};
+let S = {scr:'in', mode:'in', msg:'', p:null, bal:[], reqs:[], cal:{}, tab:'a', cmsg:'', cm:today().slice(0, 7), rm:today().slice(0, 7), day:null, cn:{}};
 let setPw = /type=(invite|recovery)/.test(location.hash);
 
 function toast(t) { const e = $('toast'); e.textContent = t; e.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => e.className = '', 2800); }
@@ -161,8 +162,8 @@ function appView() { const p = S.p; return (p.role === 'boss' || (p.role !== 'st
 function workView() {
   const p = S.p, tb = (t, l) => `<button class="${S.tab === t ? 'on' : ''}" onclick="S.tab='${t}';S.sel=null;render()">${l}</button>`;
   const top = `<div class="row" style="align-items:center;margin:14px 0 0"><div><b>${esc(p.full_name)}</b><div class="mut">${esc(p.employee_id)} · ${p.role === 'hr' ? 'HR' : p.role === 'boss' ? 'Lady Boss' : 'Akaun/Admin'}</div></div><button class="btn ghost" onclick="logout()">Log keluar</button></div>` + (p.role !== 'boss' ? `<button class="btn ghost" style="margin-top:8px" onclick="S.view='me';S.tab='a';render()">Cuti saya</button>` : '');
-  const tabs = p.role === 'hr' ? tb('i', 'Peti masuk') + tb('b', 'Baki pasukan') + tb('t', 'Takwim') + tb('u', 'Audit') : p.role === 'acc' ? tb('b', 'Baki pasukan') + tb('r', 'Permohonan') + tb('t', 'Takwim') + tb('u', 'Audit') : tb('k', 'Kelulusan') + tb('t', 'Takwim') + tb('u', 'Audit');
-  return top + `<div class="tabs">${tabs}</div>` + (S.tab === 'b' ? teamView() : S.tab === 't' ? takwimView() : S.tab === 'u' ? auditView() : S.tab === 'r' ? '<div class="mut">Baca sahaja.</div>' + S.all.rq.map(r => wreq(r)).join('') : S.tab === 'i' ? hrInbox() : bossView());
+  const tabs = p.role === 'hr' ? tb('i', 'Peti masuk') + tb('b', 'Baki pasukan') + tb('t', 'Takwim') + tb('p', 'Laporan') + tb('u', 'Audit') : p.role === 'acc' ? tb('b', 'Baki pasukan') + tb('r', 'Permohonan') + tb('t', 'Takwim') + tb('u', 'Audit') : tb('k', 'Kelulusan') + tb('t', 'Takwim') + tb('u', 'Audit');
+  return top + `<div class="tabs">${tabs}</div>` + (S.tab === 'b' ? teamView() : S.tab === 't' ? takwimView() : S.tab === 'p' && S.p.role === 'hr' ? reportView() : S.tab === 'u' ? auditView() : S.tab === 'r' ? '<div class="mut">Baca sahaja.</div>' + S.all.rq.map(r => wreq(r)).join('') : S.tab === 'i' ? hrInbox() : bossView());
 }
 const spl = r => S.all.al.filter(a => a.request_id === r.id).map(a => a.days + ' ' + a.ltype).join(' + ');
 function wreq(r, x = '') {
@@ -270,6 +271,41 @@ async function cancelAdmin(id) {
   const { error } = await SB.rpc('cancel_leave', {p_id:id, p_reason:why});
   if (error) return toast(error.message);
   toast('Cuti dibatalkan, baki dipulangkan'); await load();
+}
+/* ===== Laporan bulanan (HR sahaja) ===== */
+const num = v => +v.toFixed(2);
+const eid = id => (S.all.pf.find(x => x.id === id) || {}).employee_id || '';
+function monthRows(ym) {
+  const first = ym + '-01', last = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).toISOString().slice(0, 10), out = [];
+  S.all.rq.filter(r => r.status === 'approved' && r.start_date <= last && r.end_date >= first).forEach(r => {
+    const a = r.start_date > first ? r.start_date : first, b = r.end_date < last ? r.end_date : last, partial = !(r.start_date >= first && r.end_date <= last);
+    const total = partial ? (r.half ? 0.5 : cnt(a, b)) : +r.days; if (!total) return;
+    const al = S.all.al.filter(x => x.request_id === r.id), pr = total / (+r.days || total), split = {};
+    (al.length ? al : [{ltype:r.ltype, days:r.days}]).forEach(x => split[x.ltype] = (split[x.ltype] || 0) + (+x.days) * pr);
+    out.push({u:r.user_id, r, a, b, total, split, partial});
+  });
+  return out.sort((p, q) => eid(p.u).localeCompare(eid(q.u)) || p.a.localeCompare(q.a));
+}
+function reportView() {
+  if (S.p.role !== 'hr') return '';
+  const rows = monthRows(S.rm), staff = S.all.pf.filter(u => u.role !== 'boss'), tt = {};
+  staff.forEach(u => tt[u.id] = {AL:0, MC:0, EL:0, UP:0});
+  rows.forEach(x => Object.entries(x.split).forEach(([k, v]) => { if (tt[x.u]) tt[x.u][k] += v; }));
+  const body = staff.map(u => { const t = tt[u.id]; return `<tr><td>${esc(u.full_name)}<div class="mut">${esc(u.employee_id)}</div></td><td>${num(t.AL)}</td><td>${num(t.MC)}</td><td>${num(t.EL)}</td><td>${num(t.UP)}</td><td><b>${num(t.AL + t.MC + t.EL + t.UP)}</b></td></tr>`; }).join('');
+  const det = rows.map(x => `<div class="card"><b>${esc(nm(x.u))}</b> <span class="mut">${esc(eid(x.u))}</span><br>${x.r.ltype}${hf(x.r)} · ${fmt(x.a)}${x.a !== x.b ? ' – ' + fmt(x.b) : ''} · <b>${num(x.total)} hari</b><div class="mut">Pecahan: ${Object.entries(x.split).map(([k, v]) => k + ' ' + num(v)).join(' + ')}${x.partial ? ' (cuti merentas bulan, dibahagi ikut nisbah hari)' : ''}</div></div>`).join('');
+  return `<label style="margin-top:0">Bulan</label><input type="month" value="${S.rm}" onchange="S.rm=this.value||S.rm;render()">
+  <div class="mut" style="margin-top:6px">Hanya cuti yang telah diluluskan. Hari kerja ikut takwim kilang.</div>
+  <h2>Ringkasan setiap staf</h2><div class="card scroll"><table><tr><th>Staf</th><th>AL</th><th>MC</th><th>EL</th><th>UP</th><th>Jumlah</th></tr>${body}</table></div>
+  <h2>Butiran (${rows.length})</h2>${det || '<div class="empty">Tiada cuti diluluskan pada bulan ini.</div>'}
+  <button class="btn" onclick="csvReport()">Muat turun CSV</button>`;
+}
+function csvReport() {
+  if (S.p.role !== 'hr') return;
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [['Employee ID', 'Nama', 'Jenis dipohon', 'Dari', 'Hingga', 'Separuh hari', 'Hari bulan ini', 'Pecahan'].map(q).join(',')];
+  monthRows(S.rm).forEach(x => lines.push([eid(x.u), nm(x.u), x.r.ltype, x.a, x.b, x.r.half || '', num(x.total), Object.entries(x.split).map(([k, v]) => k + ' ' + num(v)).join(' + ')].map(q).join(',')));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'}));
+  a.download = 'laporan-cuti-' + S.rm + '.csv'; a.click();
 }
 const ACT = {batal:'Batal', hantar_permohonan:'Hantar permohonan', hr_hantar_kepada_boss:'HR hantar kepada Lady Boss', lulus:'Lulus', tolak:'Tolak', ubah_entitlement:'Ubah entitlement', ubah_takwim:'Ubah takwim'};
 function auText(a) {
