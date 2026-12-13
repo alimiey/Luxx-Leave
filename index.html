@@ -150,7 +150,7 @@ function staffView() {
   <label>Sebab</label><textarea id="fw" rows="2" oninput="calc()"></textarea>
   <label id="fl">Lampiran sokongan (pilihan)</label><input type="file" id="ff" accept=".pdf,.jpg,.jpeg,.png" onchange="calc()">
   <div id="prev"></div><button class="btn" id="sub" onclick="submitReq()" disabled>Hantar permohonan</button></div>
-  <div class="mut">Hari kerja ikut <a href="#" onclick="S.tab='t';render();return false">takwim kilang</a>. Notis AL 5 hari bekerja. Separuh hari (0.5) hanya untuk AL, EL dan UP, satu tarikh sahaja. Tarikh yang bertindih dengan permohonan sedia ada tidak dibenarkan. MC dan EL boleh dimohon sehingga 7 hari ke belakang. Lampiran PDF/JPG/PNG, maksimum 5MB.</div>`;
+  <div class="mut">Hari kerja ikut <a href="#" onclick="S.tab='t';render();return false">takwim kilang</a>. Notis AL 5 hari bekerja. Separuh hari (0.5) hanya untuk AL, EL dan UP, satu tarikh sahaja. EL hanya boleh dimohon untuk hari ini (tidak boleh dirancang), 0.5 hingga 1 hari setiap permohonan, had 3 hari setahun, dan ditolak daripada baki AL. Tarikh yang bertindih dengan permohonan sedia ada tidak dibenarkan. MC dan UP boleh dimohon sehingga 7 hari ke belakang. Lampiran PDF/JPG/PNG, maksimum 5MB.</div>`;
   return head + (S.reqs.length ? S.reqs.map(reqCard).join('') : '<div class="empty">Tiada permohonan lagi.</div>');
 }
 
@@ -171,11 +171,11 @@ function wreq(r, x = '') {
   return `<div class="card"><div class="row"><div><b>${esc(nm(r.user_id))}</b><br>${r.ltype} · ${fmt(r.start_date)} – ${fmt(r.end_date)} · <b>${r.days} hari${hf(r)}</b></div>${tag(r.status)}</div><div class="mut">${esc(r.reason)}${sp ? ' · Pecahan: ' + sp : ''}</div>${r.attachment_path && S.p.role !== 'acc' ? `<button class="btn ghost" style="margin-top:8px" data-p="${esc(r.attachment_path)}" onclick="openAtt(this.dataset.p)">Buka lampiran</button>` : ''}${r.reject_reason ? `<div class="note e">Sebab ditolak: ${esc(r.reject_reason)}</div>` : ''}${r.cancel_reason ? `<div class="note w">Dibatalkan: ${esc(r.cancel_reason)}</div>` : ''}${cbtn(r)}${x}</div>`;
 }
 async function openAtt(path) { const { data, error } = await SB.storage.from('mc-attachments').createSignedUrl(path, 60); if (error) return toast(error.message); window.open(data.signedUrl, '_blank'); }
-function sug(r) { const e = Math.min(r.days, Math.max(0, balOf(r.user_id, 'EL'))); return r.ltype === 'EL' ? {EL:e, AL:r.days - e} : {[r.ltype]:+r.days}; }
+function sug(r) { if (r.ltype !== 'EL') return {[r.ltype]:+r.days}; const a = Math.min(+r.days, Math.max(0, balOf(r.user_id, 'AL'))); return {AL:a, UP:+r.days - a}; }
 function hrInbox() {
   const q = S.all.rq.filter(r => r.status === 'hr' && r.user_id !== S.p.id);
   return `<h2 style="margin-top:0">Menunggu semakan (${q.length})</h2>` + (q.length ? q.map(r => { const s = sug(r);
-    return wreq(r, `<div class="grid" style="grid-template-columns:repeat(4,1fr)">${Object.keys(T).map(k => `<div><label>${k} <span class="mut">(${balOf(r.user_id, k)})</span></label><input type="number" min="0" step="0.5" id="sp${r.id}${k}" value="${s[k] || 0}" oninput="chk(${r.id})"></div>`).join('')}</div><div id="sw${r.id}"></div><button class="btn" id="sb${r.id}" onclick="toBoss(${r.id})">Hantar kepada Lady Boss</button>`); }).join('') : '<div class="empty">Tiada permohonan menunggu.</div>');
+    return wreq(r, `<div class="grid" style="grid-template-columns:repeat(4,1fr)">${Object.keys(T).map(k => `<div><label>${k} <span class="mut">(${balOf(r.user_id, k)})</span></label><input type="number" min="0" step="0.5" id="sp${r.id}${k}" value="${s[k] || 0}" ${k === 'EL' ? 'disabled' : ''} oninput="chk(${r.id})"></div>`).join('')}</div><div id="sw${r.id}"></div><button class="btn" id="sb${r.id}" onclick="toBoss(${r.id})">Hantar kepada Lady Boss</button>`); }).join('') : '<div class="empty">Tiada permohonan menunggu.</div>');
 }
 function split(id) { const o = {}; Object.keys(T).forEach(k => { const v = +$('sp' + id + k).value || 0; if (v > 0) o[k] = v; }); return o; }
 function chk(id) {
@@ -199,7 +199,7 @@ function detail(u) {
   const al = bo('AL');
   return `<button class="btn ghost" onclick="S.sel=null;render()">Kembali</button><h2>${esc(u.full_name)} <span class="mut">${esc(u.employee_id)}</span></h2><div class="grid">${Object.keys(T).map(k => `<div class="card bal"><span>${T[k]}</span><b>${k} ${balOf(u.id, k)}/${tot(bo(k))}</b></div>`).join('')}</div>` +
     (al ? `<div class="mut">AL: asas ${al.base} + B/F ${al.bf} + anugerah ${al.award} + ganti ${al.swap} − guna ${al.used}</div>` : '') +
-    (S.p.role === 'hr' ? `<div class="card"><b>Entitlement ${today().slice(0, 4)} (HR sahaja)</b>${u.id === S.p.id ? '<div class="note w">Ini akaun anda sendiri. Perubahan ditanda dalam audit.</div>' : ''}<h2 style="margin:10px 0 0">AL</h2><div class="grid" style="grid-template-columns:repeat(4,1fr)">${f('AL', 'base', 'Asas')}${f('AL', 'bf', 'B/F (maks 10)')}${f('AL', 'award', 'Anugerah +/-')}${f('AL', 'swap', 'Ganti')}</div><div class="grid" style="grid-template-columns:repeat(3,1fr)">${['MC', 'EL', 'UP'].map(k => f(k, 'base', k + ' asas')).join('')}</div><label>Sebab (wajib)</label><input id="enr"><button class="btn" onclick="saveEnt('${u.id}')">Simpan entitlement</button></div>` : '') +
+    (S.p.role === 'hr' ? `<div class="card"><b>Entitlement ${today().slice(0, 4)} (HR sahaja)</b>${u.id === S.p.id ? '<div class="note w">Ini akaun anda sendiri. Perubahan ditanda dalam audit.</div>' : ''}<h2 style="margin:10px 0 0">AL</h2><div class="grid" style="grid-template-columns:repeat(4,1fr)">${f('AL', 'base', 'Asas')}${f('AL', 'bf', 'B/F (maks 10)')}${f('AL', 'award', 'Anugerah +/-')}${f('AL', 'swap', 'Ganti')}</div><div class="grid" style="grid-template-columns:repeat(3,1fr)">${['MC', 'EL', 'UP'].map(k => f(k, 'base', k === 'EL' ? 'EL had setahun' : k + ' asas')).join('')}</div><label>Sebab (wajib)</label><input id="enr"><button class="btn" onclick="saveEnt('${u.id}')">Simpan entitlement</button></div>` : '') +
     '<h2>Sejarah</h2>' + (S.all.rq.filter(r => r.user_id === u.id).map(r => wreq(r)).join('') || '<div class="empty">Tiada rekod.</div>');
 }
 async function saveEnt(uid) {
@@ -282,6 +282,7 @@ function monthRows(ym) {
     const total = partial ? (r.half ? 0.5 : cnt(a, b)) : +r.days; if (!total) return;
     const al = S.all.al.filter(x => x.request_id === r.id), pr = total / (+r.days || total), split = {};
     (al.length ? al : [{ltype:r.ltype, days:r.days}]).forEach(x => split[x.ltype] = (split[x.ltype] || 0) + (+x.days) * pr);
+    if (r.ltype === 'EL') { const t = Object.values(split).reduce((x, y) => x + y, 0); Object.keys(split).forEach(k => delete split[k]); split.EL = t; }
     out.push({u:r.user_id, r, a, b, total, split, partial});
   });
   return out.sort((p, q) => eid(p.u).localeCompare(eid(q.u)) || p.a.localeCompare(q.a));
@@ -292,7 +293,7 @@ function reportView() {
   staff.forEach(u => tt[u.id] = {AL:0, MC:0, EL:0, UP:0});
   rows.forEach(x => Object.entries(x.split).forEach(([k, v]) => { if (tt[x.u]) tt[x.u][k] += v; }));
   const body = staff.map(u => { const t = tt[u.id]; return `<tr><td>${esc(u.full_name)}<div class="mut">${esc(u.employee_id)}</div></td><td>${num(t.AL)}</td><td>${num(t.MC)}</td><td>${num(t.EL)}</td><td>${num(t.UP)}</td><td><b>${num(t.AL + t.MC + t.EL + t.UP)}</b></td></tr>`; }).join('');
-  const det = rows.map(x => `<div class="card"><b>${esc(nm(x.u))}</b> <span class="mut">${esc(eid(x.u))}</span><br>${x.r.ltype}${hf(x.r)} · ${fmt(x.a)}${x.a !== x.b ? ' – ' + fmt(x.b) : ''} · <b>${num(x.total)} hari</b><div class="mut">Pecahan: ${Object.entries(x.split).map(([k, v]) => k + ' ' + num(v)).join(' + ')}${x.partial ? ' (cuti merentas bulan, dibahagi ikut nisbah hari)' : ''}</div></div>`).join('');
+  const det = rows.map(x => `<div class="card"><b>${esc(nm(x.u))}</b> <span class="mut">${esc(eid(x.u))}</span><br>${x.r.ltype}${hf(x.r)} · ${fmt(x.a)}${x.a !== x.b ? ' – ' + fmt(x.b) : ''} · <b>${num(x.total)} hari</b><div class="mut">Pecahan: ${Object.entries(x.split).map(([k, v]) => k + ' ' + num(v)).join(' + ')}${x.r.ltype === 'EL' ? ' (ditolak daripada AL)' : ''}${x.partial ? ' (cuti merentas bulan, dibahagi ikut nisbah hari)' : ''}</div></div>`).join('');
   return `<label style="margin-top:0">Bulan</label><input type="month" value="${S.rm}" onchange="S.rm=this.value||S.rm;render()">
   <div class="mut" style="margin-top:6px">Hanya cuti yang telah diluluskan. Hari kerja ikut takwim kilang.</div>
   <h2>Ringkasan setiap staf</h2><div class="card scroll"><table><tr><th>Staf</th><th>AL</th><th>MC</th><th>EL</th><th>UP</th><th>Jumlah</th></tr>${body}</table></div>
@@ -322,6 +323,7 @@ function auditView() {
 
 function calc() {
   const t0 = $('ft').value, al = t0 !== 'MC'; $('hw').style.display = al ? '' : 'none'; if (!al) $('fh').value = ''; const half = $('fh').value; $('fe').disabled = !!half; if (half) $('fe').value = $('fs').value;
+  const isEL = t0 === 'EL'; $('fs').disabled = isEL; if (isEL) { $('fs').value = today(); $('fe').value = today(); $('fe').disabled = true; }
   const t = $('ft').value, s = $('fs').value, e = $('fe').value, f = $('ff').files[0];
   const okFile = !!f && /^(application\/pdf|image\/(jpeg|png))$/.test(f.type) && f.size <= 5e6;
   $('fl').textContent = t === 'MC' ? 'Lampiran MC (wajib)' : 'Lampiran sokongan (pilihan)';
@@ -329,6 +331,7 @@ function calc() {
   if (!s || !e) ok = false;
   else if (e < s) { ok = false; h += '<div class="note e">Tarikh tamat mesti selepas atau sama dengan tarikh mula.</div>'; }
   else { const d = half ? cnt(s, e) / 2 : cnt(s, e); if (!d) { ok = false; h += '<div class="note e">Semua tarikh dipilih adalah hari tidak operasi.</div>'; } else h += `<div class="note o">Jumlah dikira: <b>${d} hari bekerja</b></div>`; }
+  if (t === 'EL' && s && e && e >= s && !half && cnt(s, e) > 1) { ok = false; h += '<div class="note e">EL maksimum 1 hari bagi setiap permohonan (minimum 0.5 hari).</div>'; }
   if (f && !okFile) { ok = false; h += '<div class="note e">Fail mesti PDF, JPG atau PNG, maksimum 5MB.</div>'; }
   if (t === 'MC' && !f) { ok = false; h += '<div class="note w">Lampirkan dokumen MC.</div>'; }
   if (ok && !$('fw').value.trim()) { ok = false; h += '<div class="note w">Tulis sebab ringkas.</div>'; }
